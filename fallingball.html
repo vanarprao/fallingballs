@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Falling Balls Game</title>
+    <style>
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            background-color: #0d1117;
+            color: #c9d1d9;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 20px;
+            text-shadow: 2px 2px 4px #000000;
+        }
+
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #161b22;
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+            border: 1px solid #30363d;
+        }
+
+        canvas {
+            background-color: #24292f;
+            display: block;
+            border-radius: 10px;
+            box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.3);
+            border: 1px solid #444c56;
+            touch-action: none; /* Prevent default touch behavior */
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            margin-top: 20px;
+        }
+
+        .game-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 30px 50px;
+            border-radius: 15px;
+            font-size: 2rem;
+            text-align: center;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.7);
+            display: none;
+            z-index: 100;
+        }
+
+        .game-message button {
+            margin-top: 20px;
+            padding: 10px 25px;
+            font-size: 1.2rem;
+            cursor: pointer;
+            border: none;
+            border-radius: 8px;
+            background-color: #218c74;
+            color: white;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+            transition: background-color 0.3s ease, transform 0.1s ease;
+        }
+        
+        .game-message button:hover {
+            background-color: #1a6b57;
+            transform: scale(1.05);
+        }
+
+        .game-info {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            margin-bottom: 10px;
+            font-size: 1.2rem;
+            padding: 0 10px;
+        }
+
+        @media (max-width: 600px) {
+            h1 {
+                font-size: 2rem;
+            }
+            .game-message {
+                font-size: 1.5rem;
+                padding: 20px 30px;
+            }
+            .game-info {
+                font-size: 1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>Catch the Falling Balls</h1>
+        <div class="game-info">
+            <span>Score: <span id="score">0</span></span>
+            <span>Lives: <span id="lives">3</span></span>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <div id="messageBox" class="game-message">
+        <p id="messageText"></p>
+        <button id="restartButton">Restart</button>
+    </div>
+
+    <script>
+        // --- Setup ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const livesElement = document.getElementById('lives');
+        const messageBox = document.getElementById('messageBox');
+        const messageText = document.getElementById('messageText');
+        const restartButton = document.getElementById('restartButton');
+        
+        // Use an object to manage the game state
+        const gameState = {
+            score: 0,
+            lives: 3,
+            gameOver: false,
+            // A variable to track if the animation loop has started
+            isAnimating: false,
+        };
+
+        // --- Game Objects ---
+        const player = {
+            x: 0,
+            y: 0,
+            width: 80,
+            height: 20,
+            speed: 5,
+            color: '#00bfff',
+        };
+
+        const balls = [];
+        const ballSize = 15;
+        const ballSpeed = 2;
+        const ballSpawnRate = 100; // lower number is faster spawn
+        let ballSpawnCounter = 0;
+
+        // --- Game Initialization ---
+        function initializeGame() {
+            // Set canvas size for responsiveness
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+
+            // Set player initial position
+            player.x = canvas.width / 2 - player.width / 2;
+            player.y = canvas.height - 30;
+
+            // Reset game state
+            gameState.score = 0;
+            gameState.lives = 3;
+            gameState.gameOver = false;
+            balls.length = 0; // Clear the balls array
+            scoreElement.textContent = gameState.score;
+            livesElement.textContent = gameState.lives;
+            messageBox.style.display = 'none';
+
+            // Start the animation loop only once
+            if (!gameState.isAnimating) {
+                gameLoop();
+                gameState.isAnimating = true;
+            }
+        }
+
+        function resizeCanvas() {
+            const container = document.querySelector('.game-container');
+            const newWidth = Math.min(container.clientWidth - 40, 600); // Max width of 600px
+            const newHeight = newWidth * (2 / 3); // Maintain aspect ratio
+            canvas.width = newWidth;
+            canvas.height = newHeight;
+        }
+        
+        // --- Drawing Functions ---
+        function drawPlayer() {
+            ctx.fillStyle = player.color;
+            ctx.beginPath();
+            ctx.roundRect(player.x, player.y, player.width, player.height, [5]); // Rounded rectangle
+            ctx.fill();
+        }
+
+        function drawBalls() {
+            balls.forEach(ball => {
+                ctx.fillStyle = ball.color;
+                ctx.beginPath();
+                ctx.arc(ball.x, ball.y, ballSize, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+        
+        // --- Game Logic ---
+        function update() {
+            if (gameState.gameOver) return;
+
+            // Update ball positions
+            for (let i = balls.length - 1; i >= 0; i--) {
+                const ball = balls[i];
+                ball.y += ballSpeed;
+
+                // Check for collision with the player
+                if (ball.y + ballSize > player.y &&
+                    ball.x > player.x &&
+                    ball.x < player.x + player.width) {
+                    
+                    // Collision detected - ball is "caught"
+                    gameState.score++;
+                    scoreElement.textContent = gameState.score;
+                    balls.splice(i, 1); // Remove the caught ball
+                } else if (ball.y - ballSize > canvas.height) {
+                    
+                    // Ball missed
+                    gameState.lives--;
+                    livesElement.textContent = gameState.lives;
+                    balls.splice(i, 1); // Remove the missed ball
+
+                    if (gameState.lives <= 0) {
+                        endGame();
+                    }
+                }
+            }
+            
+            // Spawn new balls
+            ballSpawnCounter++;
+            if (ballSpawnCounter >= ballSpawnRate) {
+                spawnBall();
+                ballSpawnCounter = 0;
+            }
+        }
+        
+        function spawnBall() {
+            const ball = {
+                x: Math.random() * (canvas.width - ballSize * 2) + ballSize,
+                y: -ballSize,
+                color: `hsl(${Math.random() * 360}, 70%, 60%)`,
+            };
+            balls.push(ball);
+        }
+
+        function endGame() {
+            gameState.gameOver = true;
+            messageText.textContent = `Game Over! Your score is ${gameState.score}.`;
+            messageBox.style.display = 'block';
+        }
+
+        function clearCanvas() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+        
+        // --- The Main Game Loop ---
+        function gameLoop() {
+            // This function is the heart of the game.
+            // It runs continuously to update and render the game state.
+            
+            if (!gameState.gameOver) {
+                update(); // Update positions, check collisions, etc.
+                clearCanvas(); // Clear the screen before drawing
+                drawPlayer(); // Draw the player
+                drawBalls(); // Draw all the balls
+                
+                // Use requestAnimationFrame for a smooth, browser-optimized loop
+                requestAnimationFrame(gameLoop);
+            }
+        }
+        
+        // --- User Input Handlers (Interaction) ---
+        function handleMouseMove(event) {
+            if (gameState.gameOver) return;
+
+            // Calculate mouse position relative to the canvas
+            const rect = canvas.getBoundingClientRect();
+            let mouseX = event.clientX - rect.left;
+
+            // Constrain the player's movement to stay within the canvas
+            player.x = mouseX - player.width / 2;
+            if (player.x < 0) {
+                player.x = 0;
+            }
+            if (player.x + player.width > canvas.width) {
+                player.x = canvas.width - player.width;
+            }
+        }
+        
+        // Handle touch events for mobile devices
+        function handleTouchMove(event) {
+            if (gameState.gameOver) return;
+
+            const rect = canvas.getBoundingClientRect();
+            let touchX = event.touches[0].clientX - rect.left;
+
+            player.x = touchX - player.width / 2;
+            if (player.x < 0) {
+                player.x = 0;
+            }
+            if (player.x + player.width > canvas.width) {
+                player.x = canvas.width - player.width;
+            }
+            event.preventDefault(); // Prevents scrolling on touch
+        }
+
+        // --- Event Listeners ---
+        canvas.addEventListener('mousemove', handleMouseMove);
+        canvas.addEventListener('touchmove', handleTouchMove);
+        restartButton.addEventListener('click', initializeGame);
+
+        // Start the game when the window loads
+        window.onload = function() {
+            initializeGame();
+        };
+
+    </script>
+</body>
+</html>
